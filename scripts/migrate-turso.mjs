@@ -41,6 +41,7 @@ async function pipeline(requests) {
     method: 'POST',
     headers,
     body: JSON.stringify({ requests }),
+    signal: AbortSignal.timeout(15000),
   })
   if (!res.ok) throw new Error(`Turso HTTP ${res.status}`)
   const data = await res.json()

@@ -197,6 +197,8 @@ export function MapView({ items }) {
       </select>
       <a
         className="btn"
+        target="_blank"
+        rel="noopener noreferrer"
         href={
           'https://www.google.com/maps/dir/?api=1&destination=' +
           encodeURIComponent(active.body)

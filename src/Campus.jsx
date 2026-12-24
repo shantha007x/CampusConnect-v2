@@ -79,20 +79,25 @@ function Calendar({ events, user }) {
         (!mine ||
           e.created_by === user.id ||
           e.registrations.some((x) => x.status === 'registered')) &&
-        (!filter || filter === e.department.name),
+        (!filter || filter === e.department?.name),
     )
     .flatMap((e) => [
       e,
-      ...e.sessions.map((s) => ({
-        ...e,
-        title: e.title + ' · ' + s.title,
-        start_date: s.session_date.slice(0, 10) + 'T' + s.start_time,
-        end_date: s.session_date.slice(0, 10) + 'T' + s.end_time,
-        key: s.id,
-        venue: s.venue || e.venue,
-      })),
+      ...(e.sessions || [])
+        .filter((s) => s?.session_date)
+        .map((s) => ({
+          ...e,
+          title: e.title + ' · ' + s.title,
+          start_date: s.session_date.slice(0, 10) + 'T' + s.start_time,
+          end_date: s.session_date.slice(0, 10) + 'T' + s.end_time,
+          key: s.id,
+          venue: s.venue || e.venue,
+        })),
     ])
-    .filter((e) => new Date(e.start_date) >= a && new Date(e.start_date) < b)
+    .filter((e) => {
+      const t = new Date(e.start_date)
+      return t >= a && t < b
+    })
     .sort((x, y) => new Date(x.start_date) - new Date(y.start_date))
   const iso = (t) =>
     new Date(t).toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z'
@@ -408,7 +413,8 @@ function Hub({ user }) {
   const [search, S] = useState(''),
     [error, E] = useState(''),
     [revision, R] = useState(0),
-    [data, D] = useState(null)
+    [data, D] = useState(null),
+    [sending, setSending] = useState(false)
   const can =
     kind === 'Map'
       ? user.role === 'admin'
@@ -420,6 +426,7 @@ function Hub({ user }) {
     const controller = new AbortController()
     const poll = async () => {
       let delay = 3000
+      let stopPolling = false
       try {
         const res = await api.get('/campus' + path, {
           params: { peer },
@@ -427,10 +434,14 @@ function Hub({ user }) {
         })
         if (!done) D({ key, items: res.data.items })
       } catch (e) {
-        if (!done && !controller.signal.aborted)
+        if (!done && !controller.signal.aborted) {
           D({ key, error: messageOf(e) })
+          if ([401, 403, 404].includes(e?.response?.status)) stopPolling = true
+          else delay = 10000
+        }
       } finally {
-        if (!done && groups.includes(kind)) timer = setTimeout(poll, delay)
+        if (!done && !stopPolling && groups.includes(kind))
+          timer = setTimeout(poll, delay)
       }
     }
     if (!dm || peer) poll()
@@ -442,8 +453,10 @@ function Hub({ user }) {
   }, [path, key, dm, kind, peer, revision])
   async function change(e, id) {
     e.preventDefault()
+    if (sending) return
     const form = e.currentTarget
     E('')
+    setSending(true)
     try {
       if (id) await api.delete('/campus/entries/' + id)
       else {
@@ -457,6 +470,8 @@ function Hub({ user }) {
       R((x) => x + 1)
     } catch (err) {
       E(err.response || err.isAxiosError ? messageOf(err) : err.message)
+    } finally {
+      setSending(false)
     }
   }
   const items =
@@ -559,12 +574,14 @@ function Hub({ user }) {
                   accept="image/png,image/jpeg"
                 />
               </label>
-              <button className="btn primary">
-                {dm
-                  ? 'Send'
-                  : personal.includes(kind)
-                    ? 'Save note'
-                    : 'Publish'}
+              <button className="btn primary" disabled={sending}>
+                {sending
+                  ? 'Sending…'
+                  : dm
+                    ? 'Send'
+                    : personal.includes(kind)
+                      ? 'Save note'
+                      : 'Publish'}
               </button>
             </form>
           )}
@@ -589,6 +606,8 @@ function Hub({ user }) {
                   {kind === 'Map' && (
                     <a
                       className="btn"
+                      target="_blank"
+                      rel="noopener noreferrer"
                       href={
                         'https://www.google.com/maps/search/?api=1&query=' +
                         encodeURIComponent(i.body)
@@ -601,6 +620,7 @@ function Hub({ user }) {
                   (user.role === 'admin' && !dm && kind !== 'Department') ? (
                     <button
                       className="btn"
+                      disabled={sending}
                       onClick={(e) => {
                         if (confirm('Delete entry?')) change(e, i.id)
                       }}

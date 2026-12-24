@@ -66,6 +66,7 @@ function createTursoDB(rawUrl, authToken) {
       method: 'POST',
       headers,
       body: JSON.stringify({ requests }),
+      signal: AbortSignal.timeout(10000),
     })
     if (!res.ok) throw new Error(`Turso request failed (HTTP ${res.status}).`)
     const data = await res.json()
@@ -606,7 +607,7 @@ async function handle(req, env) {
     }
   }
   if (path.startsWith('/admin/membership/') && post) {
-    const id = path.split('/').pop(),
+    const id = safeDecode(path.split('/').pop()),
       a = await first('SELECT * FROM accounts WHERE id=?', id)
     assert(
       a && a.id !== me.id && typeof b.approve === 'boolean' &&
@@ -717,7 +718,7 @@ async function handle(req, env) {
     if (get && path.startsWith('/registrations/program/'))
       return {
         registration:
-          mine.find((r) => r.program_id === path.split('/').pop()) || null,
+          mine.find((r) => r.program_id === safeDecode(path.split('/').pop())) || null,
       }
     if (post && path === '/registrations') {
       const p = published.find((p) => p.id === b.program_id)
@@ -752,7 +753,7 @@ async function handle(req, env) {
       }
     }
     if (method === 'DELETE') {
-      const r = mine.find((r) => r.id === path.split('/').pop())
+      const r = mine.find((r) => r.id === safeDecode(path.split('/').pop()))
       assert(r && Date.parse(r.start_date) > Date.now())
       await run(
         'DELETE FROM registrations WHERE member=? AND id=?',
@@ -775,7 +776,7 @@ async function handle(req, env) {
   }))
   if (path === '/departments' && get) return { departments }
   if (path.startsWith('/departments/') && get) {
-    const department = departments.find((d) => d.id === path.split('/').pop())
+    const department = departments.find((d) => d.id === safeDecode(path.split('/').pop()))
     assert(department, 'Unknown department.', 404)
     return {
       department,
@@ -810,7 +811,8 @@ async function handle(req, env) {
     return { programs: programs.filter((p) => admin || p.created_by === me.id) }
   }
   if (path.startsWith('/programs/') || path === '/programs') {
-    const [, _, id, action, extra] = path.split('/'),
+    const [, _, rawId, action, extra] = path.split('/'),
+      id = rawId ? safeDecode(rawId) : rawId,
       p = programs.find((x) => x.id === id)
     assert(!extra, 'Invalid program path.', 404)
     const allowed = staff && (admin || p?.created_by === me.id)
@@ -925,7 +927,19 @@ async function handle(req, env) {
       ? b.sessions.map((s) => {
           const start_time = input(s.start_time)
           const end_time = input(s.end_time)
-          assert(end_time > start_time, 'Session end time must be after its start time.', 422)
+          const toMinutes = (t) => {
+            const m = /^(\d{1,2}):(\d{2})$/.exec(t)
+            return m ? Number(m[1]) * 60 + Number(m[2]) : null
+          }
+          const startMin = toMinutes(start_time)
+          const endMin = toMinutes(end_time)
+          assert(
+            startMin !== null && endMin !== null
+              ? endMin > startMin
+              : end_time > start_time,
+            'Session end time must be after its start time.',
+            422,
+          )
           return {
             id: uuid(),
             title: input(s.title),
@@ -1035,6 +1049,7 @@ async function handle(req, env) {
             'Content-Type': 'application/json',
             'x-goog-api-key': apiKey,
           },
+          signal: AbortSignal.timeout(12000),
           body: JSON.stringify({
             systemInstruction: {
               parts: [
@@ -1089,7 +1104,7 @@ async function handle(req, env) {
         peerId,
         peerId,
       )
-      assert(target)
+      assert(target, 'No active user found with that Contact ID.', 404)
       audience = [me.id, target.id].sort().join(':')
     } else
       assert(
@@ -1203,6 +1218,7 @@ export async function api(req, env) {
     data = await handle(req, env)
   } catch (e) {
     status = e.status || 500
+    if (!e.status) console.error('API error:', e?.message || e)
     data = {
       message: e.status ? e.message : 'Database unavailable. Try again.',
     }

@@ -171,7 +171,7 @@ export function ProgramManagement({ overview = false }) {
                 : 'Editing is locked while an admin reviews the program.'}
             </p>
             {action.remove && user.role === 'admin' && (
-              <p>Registered: {action.program.registered_count} · Waitlisted: {action.program.enrollment_count - action.program.registered_count}</p>
+              <p>Registered: {action.program.registered_count} · Waitlisted: {Math.max(0, (action.program.enrollment_count ?? action.program.registered_count) - action.program.registered_count)}</p>
             )}
             {error && <ErrorState error={error} />}
             <div className="actions">

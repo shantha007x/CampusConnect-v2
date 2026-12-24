@@ -219,9 +219,9 @@ function Editor({ program, departments, categories, user }) {
   })
   const [sessions, setSessions] = useState(() =>
     program
-      ? program.sessions.map((s) => ({
+      ? (program.sessions || []).map((s) => ({
           ...s,
-          session_date: s.session_date.slice(0, 10),
+          session_date: (s.session_date || '').slice(0, 10),
           venue: s.venue || '',
           trainer_name: s.trainer_name || '',
         }))

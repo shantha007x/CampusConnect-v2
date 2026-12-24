@@ -374,6 +374,8 @@ const dmByCode = (await call('a', 'campus/entries/Messages?peer=' + facultyUser.
 const dmByUuid = (await call('a', 'campus/entries/Messages?peer=' + facultyUser.id)).items
 assert.equal(dmByCode.length, 1)
 assert.equal(dmByUuid.length, 1)
+const missingDm = await call('a', 'campus/entries/Messages?peer=000000', null, 404)
+assert.match(missingDm.message, /Contact ID/)
 assert.equal(dmByCode[0].id, dmByUuid[0].id)
 for (const p of ['login', 'register', 'dashboard/student', '']) {
   const res = await app.fetch(new Request('https://test.local/' + p), { DB })

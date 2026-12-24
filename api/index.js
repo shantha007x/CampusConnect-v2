@@ -69,9 +69,17 @@ export default async function handler(req, res) {
     response.headers.forEach((value, key) => {
       res.setHeader(key, value)
     })
+    if (req.method === 'HEAD') {
+      res.end()
+      return
+    }
     const buffer = Buffer.from(await response.arrayBuffer())
     res.end(buffer)
   } catch (err) {
+    if (res.headersSent) {
+      res.end()
+      return
+    }
     const status = err?.status || 500
     res.statusCode = status
     res.setHeader('Content-Type', 'application/json')
