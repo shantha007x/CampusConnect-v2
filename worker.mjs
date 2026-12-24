@@ -145,9 +145,16 @@ function createTursoDB(rawUrl, authToken) {
     },
   }
 }
+function cleanEnv(value) {
+  return String(value ?? '')
+    .trim()
+    .replace(/^(['"])([\s\S]*)\1$/, '$2')
+    .trim()
+}
 function resolveDB(env) {
-  if (env?.TURSO_DATABASE_URL)
-    return createTursoDB(env.TURSO_DATABASE_URL, env.TURSO_AUTH_TOKEN)
+  const tursoUrl = cleanEnv(env?.TURSO_DATABASE_URL)
+  const tursoToken = cleanEnv(env?.TURSO_AUTH_TOKEN)
+  if (tursoUrl) return createTursoDB(tursoUrl, tursoToken)
   if (env?.DB) return env.DB
   throw new Error('Database not configured.')
 }
@@ -1218,9 +1225,20 @@ export async function api(req, env) {
     data = await handle(req, env)
   } catch (e) {
     status = e.status || 500
-    if (!e.status) console.error('API error:', e?.message || e)
+    const rawMsg = String(e?.message || '')
+    if (!e.status) console.error('API error:', rawMsg || e)
+    const safeDbMsg =
+      rawMsg === 'Database not configured.' ||
+      rawMsg === 'TURSO_AUTH_TOKEN is required for remote Turso databases.' ||
+      rawMsg === 'Invalid TURSO_DATABASE_URL.' ||
+      rawMsg === 'Invalid TURSO_DATABASE_URL protocol.' ||
+      /^Turso request failed \(HTTP \d{3}\)\.$/.test(rawMsg)
     data = {
-      message: e.status ? e.message : 'Database unavailable. Try again.',
+      message: e.status
+        ? e.message
+        : safeDbMsg
+          ? rawMsg
+          : 'Database unavailable. Try again.',
     }
   }
   return Response.json(data, {
