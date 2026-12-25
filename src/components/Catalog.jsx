@@ -2,18 +2,45 @@ import { Link } from 'react-router-dom'
 import { ArrowUpRight, CalendarDays, MapPin, Users, Building2 } from 'lucide-react'
 import { Badge, EmptyState } from './Glass'
 import { when, seats, available } from '@/services/programs'
+const PROGRAM_COVERS = [
+  ['cyber', '/programs/cyber.webp', /cyber|security|hack|pentest|network|forensic|crypto|firewall|\bsoc\b|infosec|threat|zero\s*trust/i],
+  ['cloud', '/programs/cloud.webp', /cloud|devops|aws|azure|gcp|docker|kubernetes|\bk8s\b|linux|server|terraform|microservice|ci\/cd/i],
+  ['ai', '/programs/ai.webp', /data\s*science|machine\s*learning|deep\s*learning|artificial|\bai\b|\bml\b|\bnlp\b|\bllm\b|generative|neural|analytics|tensor|pytorch/i],
+  ['robotics', '/programs/robotics.webp', /robot|iot|embedded|arduino|raspberry|hardware|electronic|sensor|drone|automation|mechatronic|\bece\b|\beee\b|vlsi|circuit/i],
+  ['web', '/programs/web.webp', /full\s*stack|web|code|coding|development|software|react|node|java|javascript|typescript|python|flutter|\bapp\b|mobile|\bapi\b|hackathon|programming|frontend|backend/i],
+  ['cultural', '/programs/cultural.webp', /cultural|music|dance|\bart\b|fest|concert|drama|theatre|photo|film|fashion|talent|literary|creative/i],
+  ['sports', '/programs/sports.webp', /sport|athletic|cricket|football|badminton|chess|fitness|yoga|marathon|tournament|match|wellness|game/i],
+  ['career', '/programs/career.webp', /placement|career|symposium|conference|research|seminar|talk|summit|interview|resume|leadership|startup|entrepreneur|business|\bmba\b|workshop/i],
+]
+
+function hashText(text) {
+  let hash = 0
+  for (let i = 0; i < text.length; i++) {
+    hash = (hash * 31 + text.charCodeAt(i)) >>> 0
+  }
+  return hash
+}
+
+export function programCover(p = {}) {
+  const primary = `${p.title || ''} ${p.category_name || ''}`
+  const foundPrimary = PROGRAM_COVERS.find(([, , re]) => re.test(primary))
+  if (foundPrimary) return foundPrimary[1]
+  const details = `${p.description || ''}`.slice(0, 300)
+  const foundDetails = PROGRAM_COVERS.find(([, , re]) => re.test(details))
+  if (foundDetails) return foundDetails[1]
+  const index = hashText(String(p.id || p.title || 'campus')) % PROGRAM_COVERS.length
+  return PROGRAM_COVERS[index][1]
+}
+
 export function Art({ p }) {
-  const topic = p.title + ' ' + p.category_name
-  const type = /data science|machine learning|artificial|\bai\b/i.test(topic)
-    ? 'data'
-    : /robot|technical|electronic/i.test(topic)
-      ? 'tech'
-      : /code|coding|development|software|web|python|hackathon/i.test(topic)
-        ? 'web'
-        : /placement|career|symposium|conference|research/i.test(topic)
-          ? 'talk'
-          : 'general'
-  return <div aria-hidden="true" className={'art ' + type} />
+  const src = programCover(p)
+  return (
+    <div
+      aria-hidden="true"
+      className="art"
+      style={{ backgroundImage: `url(${src})` }}
+    />
+  )
 }
 export function Programs({ programs, children }) {
   if (!programs.length) return <EmptyState title="No programs found">{children}</EmptyState>

@@ -879,27 +879,15 @@
     position: absolute;
     inset: 0;
     z-index: -1;
-    background: url(/events.webp) 0% 0%/100% 100% no-repeat;
-    transition: transform 0.4s;
-  }
-  .art:not(.general) {
-    background-size: 205% 300%;
-    background-position: 1% 12%;
-  }
-  .art.web {
-    background-position: 99% 12%;
-  }
-  .art.data {
-    background-position: 1% 88%;
-  }
-  .art.tech {
-    background-position: 99% 88%;
-  }
-  .art.general {
-    background: url(/campus.webp) 78% 50% / cover;
+    background-color: #0b1026;
+    background-image: url(/campus.webp);
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .program:hover .art {
-    transform: scale(1.04);
+    transform: scale(1.05);
   }
   .cover:after {
     content: '';
@@ -1199,10 +1187,11 @@
   .detail-hero h1 {
     max-width: 25ch;
   }
-  .detail-hero .art:not(.general) {
-    width: 65%;
+  .detail-hero .art {
+    width: 68%;
     left: auto;
-    background-size: 205% 300%;
+    background-size: cover;
+    background-position: center;
     min-height: 100%;
     mask-image: linear-gradient(90deg, transparent, #000 45%);
   }
@@ -1235,9 +1224,11 @@
       grid-template-columns: 100%;
       max-width: 540px;
     }
-    .detail-hero .art:not(.general) {
+    .detail-hero .art {
       width: 100%;
-      background-size: 205% 240%;
+      background-size: cover;
+      background-position: center;
+      mask-image: linear-gradient(180deg, #000 40%, transparent 100%);
     }
   }
   @media (max-width: 760px) {
