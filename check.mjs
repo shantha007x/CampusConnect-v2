@@ -293,6 +293,13 @@ assert.equal(await readCount(), 3)
 assert.equal((await overview()).reported_faculty, null)
 await call('admin', 'programs', { ...fields, registration_link: 'javascript:alert(1)' }, 422)
 await call('admin', 'programs/' + program.id, { ...fields, registration_link: 'https://forms.gle/campus123' }, 200, 'PUT')
+const allDeptProgram = (await call('admin', 'programs', { ...fields, department_id: 'all-departments', title: 'Campus Hackathon' })).program
+assert.equal(allDeptProgram.department_id, 'all-departments')
+assert.equal((await call('admin', 'programs/' + allDeptProgram.id)).program.department_name, 'All Departments')
+assert.equal((await call('admin', 'programs/' + allDeptProgram.id)).program.department_code, 'ALL')
+assert.equal((await call('a', 'departments/all-departments')).department.code, 'ALL')
+assert.equal((await call('a', 'departments')).departments.length, 12)
+await call('admin', 'programs/' + allDeptProgram.id, null, 200, 'DELETE')
 await call('admin', 'programs/' + program.id + '/submit', {})
 await call('admin', 'programs/' + program.id + '/review', {
   decision: 'approve',

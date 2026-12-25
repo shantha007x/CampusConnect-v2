@@ -2,7 +2,9 @@ export const formats = ['On campus', 'Online', 'Hybrid']
 export const published = ['Registration open', 'Registration closed', 'Ongoing', 'Completed']
 export const editable = (program, user) =>
   ['Draft', 'Rejected'].includes(program.status) &&
-  (user.role === 'admin' || (program.created_by === user.id && user.department_id === program.department_id))
+  (user.role === 'admin' ||
+    (program.created_by === user.id &&
+      (user.department_id === program.department_id || program.department_id === 'all-departments')))
 export const available = (p, now = Date.now()) =>
   p.status === 'Registration open' &&
   Date.parse(p.start_date) > now &&

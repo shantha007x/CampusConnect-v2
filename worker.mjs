@@ -869,6 +869,7 @@ async function handle(req, env) {
     assert(result.meta.changes === 1, 'Account not found.', 404)
     return { ok: true }
   }
+  const ALL_DEPARTMENTS = { id: 'all-departments', code: 'ALL', name: 'All Departments' }
   const depts = await departmentsForCampus(),
     cats = await catalog('categories')
   if (path === '/categories' && get) return { categories: cats }
@@ -879,6 +880,7 @@ async function handle(req, env) {
   const count = (id) => roster.filter((r) => r.program_id === id).length
   const programs = rows.map((r) => {
     const v = JSON.parse(r.data)
+    const isAllDepts = v.department_id === ALL_DEPARTMENTS.id
     return {
       ...v,
       id: r.id,
@@ -890,8 +892,12 @@ async function handle(req, env) {
       registered_count: Math.min(count(r.id), v.capacity),
       sessions: v.sessions || [],
       sessions_count: (v.sessions || []).length,
-      department_name: depts.find((x) => x.id === v.department_id)?.name,
-      department_code: depts.find((x) => x.id === v.department_id)?.code,
+      department_name: isAllDepts
+        ? ALL_DEPARTMENTS.name
+        : depts.find((x) => x.id === v.department_id)?.name,
+      department_code: isAllDepts
+        ? ALL_DEPARTMENTS.code
+        : depts.find((x) => x.id === v.department_id)?.code,
       category_name: cats.find((x) => x.id === v.category_id)?.name,
     }
   })
@@ -983,7 +989,21 @@ async function handle(req, env) {
   }))
   if (path === '/departments' && get) return { departments }
   if (path.startsWith('/departments/') && get) {
-    const department = departments.find((d) => d.id === safeDecode(path.split('/').pop()))
+    const deptId = safeDecode(path.split('/').pop())
+    if (deptId === ALL_DEPARTMENTS.id) {
+      const allPrograms = published.filter((p) => p.department_id === ALL_DEPARTMENTS.id)
+      return {
+        department: {
+          ...ALL_DEPARTMENTS,
+          faculty_count: members.filter((a) => a.role === 'faculty').reduce((s, a) => s + a.total, 0),
+          student_count: members.filter((a) => a.role === 'student').reduce((s, a) => s + a.total, 0),
+          program_count: allPrograms.length,
+        },
+        programs: allPrograms,
+        faculty: [],
+      }
+    }
+    const department = departments.find((d) => d.id === deptId)
     assert(department, 'Unknown department.', 404)
     return {
       department,
@@ -1071,7 +1091,12 @@ async function handle(req, env) {
     assert((!id && post) || (id && method === 'PUT'))
     if (id && b.expected_updated_at && b.expected_updated_at !== p.updated_at)
       assert(false, 'Program was updated elsewhere. Reload and try again.', 409)
-    assert(admin || (me.department_id && me.department_id === b.department_id))
+    assert(
+      admin ||
+        (me.department_id &&
+          (me.department_id === b.department_id ||
+            b.department_id === ALL_DEPARTMENTS.id)),
+    )
     const data = {
       title: input(b.title),
       description: input(b.description, 10000),
@@ -1130,7 +1155,8 @@ async function handle(req, env) {
         data.capacity > 0 &&
         data.capacity <= 100000 &&
         Number.isFinite(Date.parse(data.start_date)) &&
-        depts.some((d) => d.id === data.department_id) &&
+        (data.department_id === ALL_DEPARTMENTS.id ||
+          depts.some((d) => d.id === data.department_id)) &&
         cats.some((c) => c.id === data.category_id),
       'Check department, category, date and capacity.',
       422,

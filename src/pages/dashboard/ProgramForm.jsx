@@ -77,7 +77,13 @@ function CatalogField({ kind, label, field, items, value, update, user }) {
   const [draft, setDraft] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const options = [...items, ...added.filter((a) => !items.some((i) => i.id === a.id))]
+  const baseOptions = [...items, ...added.filter((a) => !items.some((i) => i.id === a.id))]
+  const options = department
+    ? [
+        { id: 'all-departments', code: 'ALL', name: 'All Departments' },
+        ...baseOptions.filter((i) => (admin ? true : i.id === user.department_id)),
+      ]
+    : baseOptions
   const suggestions = (
     department
       ? []
@@ -135,7 +141,7 @@ function CatalogField({ kind, label, field, items, value, update, user }) {
         id={field}
         className="input"
         required
-        disabled={busy || (department && !admin)}
+        disabled={busy}
         value={draft ? '' : value}
         onChange={(e) => select(e.target.value)}
       >
@@ -196,7 +202,7 @@ function CatalogField({ kind, label, field, items, value, update, user }) {
           </button>
         </fieldset>
       )}
-      {!admin && department && <p>Programs are created for your own department.</p>}
+      {!admin && department && <p>Choose your department or All Departments for campus-wide programs.</p>}
       {!admin && !options.length && <p role="status">Ask an administrator to add campus {kind} first.</p>}
     </div>
   )
