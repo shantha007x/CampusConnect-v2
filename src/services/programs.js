@@ -44,6 +44,17 @@ export function localInput(value) {
 }
 export const returnPath = (path) =>
   /^\/(dashboard(\/[\w-]+)*|programs\/[\w-]+)$/.test(path) ? path : '/dashboard'
+export function safeExternalUrl(value) {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (!trimmed || trimmed.length > 1000) return null
+  try {
+    const parsed = new URL(trimmed)
+    return ['https:', 'http:'].includes(parsed.protocol) ? parsed.href : null
+  } catch {
+    return null
+  }
+}
 export function passwordProblem(password, confirm) {
   if (password !== confirm) return 'Passwords do not match.'
   if (new TextEncoder().encode(password).length > 72) return 'Use at most 72 UTF-8 bytes for your password.'

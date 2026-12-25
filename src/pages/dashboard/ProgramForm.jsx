@@ -4,7 +4,7 @@ import { useAuth } from '@/context/AuthContext'
 import api, { messageOf } from '@/services/api'
 import { ArrowLeft, Plus, Trash2, AlertCircle, Save, Send, Calendar } from 'lucide-react'
 
-import { localInput, editable, formats as FORMATS } from '@/services/programs'
+import { localInput, editable, formats as FORMATS, safeExternalUrl } from '@/services/programs'
 import { Data, EmptyState, useToast } from '@/components/Glass'
 import { useData } from '@/services/useData'
 
@@ -28,6 +28,7 @@ const emptyForm = {
   start_date: '',
   end_date: '',
   registration_deadline: '',
+  registration_link: '',
   capacity: '30',
   learning_objectives: '',
   prerequisites: '',
@@ -256,6 +257,7 @@ function Editor({ program, departments, categories, user }) {
     start_date: instant('start_date'),
     end_date: instant('end_date'),
     registration_deadline: instant('registration_deadline'),
+    registration_link: form.registration_link.trim() || undefined,
     capacity: Number(form.capacity),
     learning_objectives: form.learning_objectives.trim() || undefined,
     prerequisites: form.prerequisites.trim() || undefined,
@@ -282,6 +284,9 @@ function Editor({ program, departments, categories, user }) {
     if (form.end_date && form.end_date < form.start_date) return 'End date cannot be before the start date.'
     if (form.registration_deadline && form.registration_deadline >= form.start_date) {
       return 'Registration deadline must be before the start date.'
+    }
+    if (form.registration_link.trim() && !safeExternalUrl(form.registration_link)) {
+      return 'Enter a valid registration link starting with https:// or http://.'
     }
     const faculty = Number(form.faculty_count)
     if (!Number.isSafeInteger(faculty) || faculty < 0) return 'Faculty count must be a whole number of 0 or more.'
@@ -530,6 +535,24 @@ function Editor({ program, departments, categories, user }) {
                   className="input"
                 />
               </div>
+            </div>
+
+            <div>
+              <label htmlFor="registration_link" className="label">
+                Registration link <span className="text-muted font-normal">(optional)</span>
+              </label>
+              <input
+                id="registration_link"
+                type="url"
+                value={form.registration_link}
+                onChange={(e) => update('registration_link', e.target.value)}
+                maxLength={1000}
+                className="input"
+                placeholder="https://forms.gle/... or event registration URL"
+              />
+              <small className="text-muted mt-1 block">
+                When students register for this event, they will be redirected to this link.
+              </small>
             </div>
           </section>
 

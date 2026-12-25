@@ -291,12 +291,17 @@ for (const faculty_count of [0, null, 3]) {
 await call('admin', path, fields, 200, 'PUT')
 assert.equal(await readCount(), 3)
 assert.equal((await overview()).reported_faculty, null)
+await call('admin', 'programs', { ...fields, registration_link: 'javascript:alert(1)' }, 422)
+await call('admin', 'programs/' + program.id, { ...fields, registration_link: 'https://forms.gle/campus123' }, 200, 'PUT')
 await call('admin', 'programs/' + program.id + '/submit', {})
 await call('admin', 'programs/' + program.id + '/review', {
   decision: 'approve',
 })
-await call('a', 'registrations', { program_id: program.id })
-assert.equal((await call('a', 'registrations/my')).registrations.length, 1)
+const regRes = await call('a', 'registrations', { program_id: program.id })
+assert.equal(regRes.registration.registration_link, 'https://forms.gle/campus123')
+const myRegs = (await call('a', 'registrations/my')).registrations
+assert.equal(myRegs.length, 1)
+assert.equal(myRegs[0].registration_link, 'https://forms.gle/campus123')
 await call('a', path, null, 403, 'DELETE')
 await call('faculty', path, null, 403, 'DELETE')
 await call('admin', path + '/review', null, 404, 'DELETE')

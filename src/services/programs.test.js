@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { available, seats, editable, returnPath, localInput, passwordProblem, getStored, setStored } from './programs'
+import { available, seats, editable, returnPath, localInput, passwordProblem, getStored, setStored, safeExternalUrl } from './programs'
 const p = {
   status: 'Registration open',
   capacity: 1,
@@ -22,6 +22,12 @@ it('only accepts internal dashboard and program destinations', () => {
   for (const path of ['//other.test', '/\\other.test', '/login', null])
     expect(returnPath(path)).toBe('/dashboard')
   expect(returnPath('/programs/abc')).toBe('/programs/abc')
+})
+it('only allows http and https external registration links', () => {
+  expect(safeExternalUrl('https://forms.gle/abc123')).toBe('https://forms.gle/abc123')
+  expect(safeExternalUrl(' http://example.com/register ')).toBe('http://example.com/register')
+  for (const bad of ['javascript:alert(1)', 'data:text/html,hi', 'ftp://example.com', 'not-a-url', '', null])
+    expect(safeExternalUrl(bad)).toBeNull()
 })
 it('gates editing by status, user and department', () => {
   const draft = { status: 'Draft', department_id: 'a', created_by: 'me' }

@@ -914,6 +914,7 @@ async function handle(req, env) {
         format: p.format,
         venue: p.venue,
         department_name: p.department_name,
+        registration_link: p.registration_link || null,
       }
     })
     .filter(Boolean)
@@ -954,6 +955,7 @@ async function handle(req, env) {
         registration: {
           id,
           status: index < p.capacity ? 'registered' : 'waitlisted',
+          registration_link: p.registration_link || null,
         },
       }
     }
@@ -1083,6 +1085,7 @@ async function handle(req, env) {
       'start_date',
       'end_date',
       'registration_deadline',
+      'registration_link',
       'learning_objectives',
       'prerequisites',
       'eligibility',
@@ -1090,6 +1093,26 @@ async function handle(req, env) {
       'contact_details',
     ])
       data[k] = typeof b[k] === 'string' ? b[k] : null
+    if (data.registration_link !== null) {
+      const link = data.registration_link.trim()
+      if (!link) {
+        data.registration_link = null
+      } else {
+        assert(link.length <= 1000, 'Registration link is too long (max 1000 characters).', 422)
+        let parsed
+        try {
+          parsed = new URL(link)
+        } catch {
+          assert(false, 'Enter a valid registration link starting with https:// or http://.', 422)
+        }
+        assert(
+          ['https:', 'http:'].includes(parsed.protocol),
+          'Registration link must start with https:// or http://.',
+          422,
+        )
+        data.registration_link = parsed.href
+      }
+    }
     assert(
       !data.format || ['On campus', 'Online', 'Hybrid'].includes(data.format),
       'Choose a valid format.',

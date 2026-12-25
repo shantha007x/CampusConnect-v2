@@ -1,11 +1,11 @@
 import { Link, useParams, useLocation } from 'react-router-dom'
 import { useState } from 'react'
-import { ArrowLeft, CalendarDays, MapPin, Clock, UserRound, Mail } from 'lucide-react'
+import { ArrowLeft, CalendarDays, MapPin, Clock, UserRound, Mail, ExternalLink } from 'lucide-react'
 import { Data, GlassModal, Badge, ErrorState, useToast } from '@/components/Glass'
 import { Art } from '@/components/Catalog'
 import { useAuth } from '@/context/AuthContext'
 import { useData } from '@/services/useData'
-import { available, when, seats, sessionDay, editable } from '@/services/programs'
+import { available, when, seats, sessionDay, editable, safeExternalUrl } from '@/services/programs'
 import api, { messageOf } from '@/services/api'
 export function ProgramDetails() {
   const rawId = useParams().id
@@ -18,7 +18,7 @@ export function ProgramDetails() {
   const [error, setError] = useState('')
   const toast = useToast()
   const { pathname } = useLocation()
-  async function act(reg) {
+  async function act(reg, programLink) {
     setBusy(true)
     setError('')
     try {
@@ -27,9 +27,17 @@ export function ProgramDetails() {
         toast(reg.status === 'waitlisted' ? 'You left the waitlist.' : 'Registration cancelled.')
       } else {
         const { data } = await api.post('/registrations', { program_id: rawId })
-        toast(
-          data.registration.status === 'registered' ? 'Registration confirmed.' : 'You joined the waitlist.',
-        )
+        const target = safeExternalUrl(data.registration?.registration_link || programLink)
+        const base =
+          data.registration.status === 'registered'
+            ? 'Registration confirmed.'
+            : 'You joined the waitlist.'
+        if (target) {
+          toast(base + ' Redirecting…')
+          window.location.assign(target)
+          return
+        }
+        toast(base)
       }
       query.reload()
     } catch (err) {
@@ -49,7 +57,8 @@ export function ProgramDetails() {
       <Data query={query}>
         {({ program: p, registration: reg }) => {
           const canJoin = available(p),
-            left = seats(p)
+            left = seats(p),
+            extLink = safeExternalUrl(p.registration_link)
           const cancel = reg?.status === 'waitlisted' ? 'Leave waitlist' : 'Cancel registration'
           return (
             <>
@@ -127,6 +136,21 @@ export function ProgramDetails() {
                         </div>
                       ),
                   )}
+                  {extLink && (
+                    <div className="row">
+                      <span className="tile-icon">
+                        <ExternalLink />
+                      </span>
+                      <div style={{ minWidth: 0 }}>
+                        <small>Registration link</small>
+                        <div style={{ overflowWrap: 'anywhere' }}>
+                          <a className="link" href={extLink} target="_blank" rel="noopener noreferrer">
+                            {new URL(extLink).hostname}
+                          </a>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                   <div>
                     <div className="spread mb-2">
                       <strong>
@@ -146,6 +170,12 @@ export function ProgramDetails() {
                   {reg ? (
                     <>
                       <Badge status={reg.status} />
+                      {extLink && (
+                        <a className="btn primary" href={extLink} target="_blank" rel="noopener noreferrer">
+                          <ExternalLink />
+                          Open registration link
+                        </a>
+                      )}
                       {Date.parse(p.start_date) > Date.now() ? (
                         <button className="btn danger" disabled={busy} onClick={() => ask(true)}>
                           {cancel}
@@ -160,7 +190,7 @@ export function ProgramDetails() {
                         Log in to register
                       </Link>
                     ) : student ? (
-                      <button className="btn primary" onClick={() => act(null)} disabled={busy}>
+                      <button className="btn primary" onClick={() => act(null, extLink)} disabled={busy}>
                         {busy ? 'Saving…' : left ? 'Register now' : 'Join waitlist'}
                       </button>
                     ) : (
