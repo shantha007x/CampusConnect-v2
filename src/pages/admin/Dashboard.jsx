@@ -119,7 +119,7 @@ export function AdminDashboard() {
             <div className="panel admin-breakdown">
               {[
                 ['Students', s.students],
-                ['Faculty', s.reported_faculty ?? s.faculty],
+                ['Faculty', s.faculty],
                 ['Organisers', s.organisers],
                 ['Admins', s.admins],
                 ['Departments', s.departments],
@@ -131,7 +131,6 @@ export function AdminDashboard() {
                 </div>
               ))}
             </div>
-            <FacultyCount stats={s} reload={query.reload} />
             <h2 className="mt-6">Programs awaiting approval</h2>
             {list.length ? (
               list.map((p) => (
@@ -310,54 +309,5 @@ export function AdminDashboard() {
         </GlassModal>
       )}
     </>
-  )
-}
-
-function FacultyCount({ stats, reload }) {
-  const [count, setCount] = useState(String(stats.reported_faculty ?? ''))
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const toast = useToast()
-  useEffect(() => {
-    setCount(String(stats.reported_faculty ?? ''))
-  }, [stats.reported_faculty])
-  async function save(value) {
-    if (busy) return
-    if (value !== null && (!Number.isSafeInteger(value) || value < 0))
-      return setError('Enter a non-negative whole number.')
-    setBusy(true)
-    setError('')
-    try {
-      await api.post('/admin/faculty-count', { count: value })
-      toast(value === null ? 'Using active faculty accounts' : 'Faculty count saved')
-      reload()
-    } catch (err) {
-      setError(messageOf(err))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <form className="glass panel stack" onSubmit={e => {
-      e.preventDefault()
-      if (count !== '') save(Number(count))
-    }}>
-      <label htmlFor="faculty-count"><strong>Faculty Count</strong></label>
-      <p id="faculty-info" className="sub">
-        Active faculty accounts: {stats.faculty}. {stats.reported_faculty === null
-          ? 'The dashboard currently uses this number.'
-          : 'The dashboard uses your saved institution total.'}
-      </p>
-      <input id="faculty-count" type="number" inputMode="numeric" required min="0" step="1"
-        className="input" placeholder="Enter total faculty" aria-describedby="faculty-info"
-        disabled={busy} value={count} onChange={e => setCount(e.target.value)} />
-      {error && <p role="alert">{error}</p>}
-      <div className="actions">
-        <button type="submit" className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save count'}</button>
-        {stats.reported_faculty !== null && (
-          <button type="button" className="btn" disabled={busy} onClick={() => save(null)}>Use automatic count</button>
-        )}
-      </div>
-    </form>
   )
 }
