@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react'
-import { Command, Sparkles } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { GlassModal, Data } from './components/Glass'
 import { useData } from './services/useData'
@@ -65,9 +64,7 @@ function Results({ q, close }) {
 }
 export default function Tools() {
   const [open, O] = useState(false),
-    [q, Q] = useState(''),
-    [online, N] = useState(navigator.onLine)
-  const { user } = useAuth()
+    [q, Q] = useState('')
   const [prefs, P] = useState(() =>
     Object.fromEntries(
       ['theme', 'motion', 'solid', 'accent'].map((k) => [
@@ -83,14 +80,9 @@ export default function Tools() {
         O(true)
       }
     }
-    const net = () => N(navigator.onLine)
     window.addEventListener('keydown', key)
-    window.addEventListener('online', net)
-    window.addEventListener('offline', net)
     return () => {
       window.removeEventListener('keydown', key)
-      window.removeEventListener('online', net)
-      window.removeEventListener('offline', net)
     }
   }, [])
   useEffect(() => {
@@ -115,26 +107,6 @@ export default function Tools() {
   }
   return (
     <>
-      <div className="dock glass">
-        {!online && <span>Offline</span>}
-        {user && (
-          <Link
-            aria-label="Campus assistant"
-            className="icon"
-            to="/dashboard/assistant"
-          >
-            <Sparkles />
-          </Link>
-        )}
-        <button
-          className="icon"
-          onClick={() => O(true)}
-          title="Search and preferences (Ctrl K)"
-          aria-label="Search and preferences"
-        >
-          <Command />
-        </button>
-      </div>
       {open && (
         <GlassModal title="Search and preferences" onClose={close}>
           <div className="studio stack">
