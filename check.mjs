@@ -773,6 +773,22 @@ try {
   })
   const linked = await gCall('auth/google', { role: 'student', credential: existingToken })
   assert.equal(linked.user.id, meA.id)
+  // Admin user directory delete checks (permissions, self-delete guard, cascade cleanup)
+  await call('a', 'admin/users/' + created.user.id, null, 403, 'DELETE')
+  const adminSelf = (await call('admin', 'auth/me')).user
+  await call('admin', 'admin/users/' + adminSelf.id, null, 400, 'DELETE')
+  await call('admin', 'admin/users/nonexistent-user', null, 404, 'DELETE')
+  // Create a DM between meA and the Google student, then delete the Google student
+  await gCall('campus/entries/Messages', { title: 'DM', body: 'Hello', peer: meA.contact_id }, 200, relogin.session)
+  assert.equal((await gCall('campus/entries/Messages?peer=' + meA.contact_id, null, 200, relogin.session)).items.length, 1)
+  await call('admin', 'admin/users/' + created.user.id, null, 200, 'DELETE')
+  assert.equal(db.prepare('SELECT count(*) AS n FROM accounts WHERE id=?').get(created.user.id).n, 0)
+  assert.equal(db.prepare('SELECT count(*) AS n FROM credentials WHERE member=?').get(created.user.id).n, 0)
+  assert.equal(db.prepare('SELECT count(*) AS n FROM selections WHERE member=?').get(created.user.id).n, 0)
+  assert.equal(
+    db.prepare("SELECT count(*) AS n FROM posts WHERE kind='Messages' AND (audience LIKE ? OR audience LIKE ?)").get(created.user.id + ':%', '%:' + created.user.id).n,
+    0,
+  )
 } finally {
   jwksServer.close()
 }

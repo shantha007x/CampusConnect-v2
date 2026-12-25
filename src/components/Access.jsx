@@ -9,13 +9,28 @@ export function Access({ user, close, refresh }) {
   const isSelf = current?.id === user.id
   const approving = !user.is_active && !user.suspended && ['faculty','organiser'].includes(user.role)
   const [error, E] = useState(''),
-    [busy, B] = useState(false)
+    [busy, B] = useState(false),
+    [confirmDelete, setConfirmDelete] = useState(false)
   async function send(path, body) {
     if (busy) return
     B(true)
     E('')
     try {
       await api.post('/admin/' + path, body)
+      refresh()
+      close()
+    } catch (e) {
+      E(messageOf(e))
+    } finally {
+      B(false)
+    }
+  }
+  async function removeUser() {
+    if (busy) return
+    B(true)
+    E('')
+    try {
+      await api.delete('/admin/users/' + encodeURIComponent(user.id))
       refresh()
       close()
     } catch (e) {
@@ -85,6 +100,40 @@ export function Access({ user, close, refresh }) {
             }
           >
             {user.is_active ? 'Suspend access' : 'Approve role'}
+          </button>
+        ))}
+        {!isSelf && (confirmDelete ? (
+          <div className="stack">
+            <small>
+              Permanently delete this user, credentials, sessions, posts, and owned programs?
+            </small>
+            <div className="actions">
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => setConfirmDelete(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn danger"
+                disabled={busy}
+                onClick={removeUser}
+              >
+                {busy ? 'Deleting…' : 'Confirm delete'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="btn danger"
+            disabled={busy}
+            onClick={() => setConfirmDelete(true)}
+          >
+            Delete user
           </button>
         ))}
         {error && <p role="alert">{error}</p>}

@@ -811,6 +811,37 @@ async function handle(req, env) {
       ).map((u) => profile(u, depts)),
     }
   }
+  if (path.startsWith('/admin/users/') && method === 'DELETE') {
+    const id = safeDecode(path.split('/').pop()),
+      a = await first('SELECT * FROM accounts WHERE id=?', id)
+    assert(a, 'Account not found.', 404)
+    assert(a.id !== me.id, 'You cannot delete your own account.', 400)
+    if (a.role === 'admin')
+      assert(
+        standalone
+          ? !ownerEmail || me.login_email === ownerEmail
+          : (await digest(email)) === ownerHash,
+        'Only the site owner may delete administrators.',
+      )
+    await db.batch([
+      stmt(
+        'DELETE FROM registrations WHERE program_id IN (SELECT id FROM programs WHERE owner=?)',
+        id,
+      ),
+      stmt('DELETE FROM registrations WHERE member=?', id),
+      stmt('DELETE FROM programs WHERE owner=?', id),
+      stmt('DELETE FROM posts WHERE authorId=?', id),
+      stmt(
+        "DELETE FROM posts WHERE kind='Messages' AND (audience LIKE ? OR audience LIKE ?)",
+        id + ':%',
+        '%:' + id,
+      ),
+      stmt('DELETE FROM selections WHERE member=?', id),
+      stmt('DELETE FROM credentials WHERE member=?', id),
+      stmt('DELETE FROM accounts WHERE id=?', id),
+    ])
+    return { ok: true }
+  }
   if (path.startsWith('/admin/membership/') && post) {
     const id = safeDecode(path.split('/').pop()),
       a = await first('SELECT * FROM accounts WHERE id=?', id)

@@ -9,6 +9,7 @@ import {
   Check,
   X,
   Plus,
+  Trash2,
 } from 'lucide-react'
 import {
   Heading,
@@ -20,9 +21,11 @@ import {
   useToast,
 } from '@/components/Glass'
 import api, { messageOf } from '@/services/api'
+import { useAuth } from '@/context/AuthContext'
 import { useData } from '@/services/useData'
 import { when } from '@/services/programs'
 export function AdminDashboard() {
+  const { user: currentUser } = useAuth()
   const query = useData('/admin/overview')
   const users = useData('/admin/users')
   const [requests, setRequests] = useState([])
@@ -52,6 +55,9 @@ export function AdminDashboard() {
     }
   },[revision])
   const [account, manage] = useState(null)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
   const [roleFilter, setRoleFilter] = useState('all')
   const [review, setReview] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -60,6 +66,27 @@ export function AdminDashboard() {
   const close = () => {
     setReview(null)
     setError('')
+  }
+  const closeDelete = () => {
+    setDeleteTarget(null)
+    setDeleteError('')
+  }
+  async function confirmDeleteUser() {
+    if (!deleteTarget || deleteBusy) return
+    setDeleteBusy(true)
+    setDeleteError('')
+    try {
+      await api.delete('/admin/users/' + encodeURIComponent(deleteTarget.id))
+      toast('User deleted.')
+      closeDelete()
+      refreshRequests((n) => n + 1)
+      users.reload()
+      query.reload()
+    } catch (err) {
+      setDeleteError(messageOf(err))
+    } finally {
+      setDeleteBusy(false)
+    }
   }
   async function decide(e) {
     e.preventDefault()
@@ -242,9 +269,25 @@ export function AdminDashboard() {
                             )}
                           </td>
                           <td>
-                            <button className="btn" onClick={() => manage(u)}>
-                              {u.is_active ? 'Manage' : u.suspended ? 'Restore' : 'Review request'}
-                            </button>
+                            <div className="actions" style={{ gap: '8px' }}>
+                              <button className="btn" onClick={() => manage(u)}>
+                                {u.is_active ? 'Manage' : u.suspended ? 'Restore' : 'Review request'}
+                              </button>
+                              {currentUser?.id !== u.id && (
+                                <button
+                                  type="button"
+                                  className="btn danger"
+                                  aria-label={'Delete ' + u.full_name}
+                                  onClick={() => {
+                                    setDeleteError('')
+                                    setDeleteTarget(u)
+                                  }}
+                                >
+                                  <Trash2 />
+                                  Delete
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -268,6 +311,38 @@ export function AdminDashboard() {
           }}
           close={() => manage(null)}
         />
+      )}
+      {deleteTarget && (
+        <GlassModal title="Delete user?" onClose={closeDelete} busy={deleteBusy}>
+          <div className="stack">
+            <p>
+              <strong>{deleteTarget.full_name}</strong> ({deleteTarget.email || 'Email not registered'})
+            </p>
+            <p className="sub">
+              This permanently removes this account, login credentials, active sessions, posts,
+              direct messages, registrations, and any programs owned by this user.
+            </p>
+            {deleteError && <ErrorState error={deleteError} />}
+            <div className="actions">
+              <button
+                type="button"
+                className="btn"
+                disabled={deleteBusy}
+                onClick={closeDelete}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn danger"
+                disabled={deleteBusy}
+                onClick={confirmDeleteUser}
+              >
+                {deleteBusy ? 'Deleting…' : 'Confirm delete'}
+              </button>
+            </div>
+          </div>
+        </GlassModal>
       )}
       {review && (
         <GlassModal
