@@ -762,7 +762,43 @@ export function Account({ create = false }) {
                 )}
               </div>
             ) : !role && !create ? (
-              <p className="space-note">Select a role to sign in with Google or email.</p>
+              forgot ? (
+                <div className="space-form-panel space-field-group">
+                  <p className="space-note" style={{ marginTop: 0 }}>
+                    Select your role above, then verify your Google account to reset your password.
+                  </p>
+                  <button
+                    type="button"
+                    className="space-google-reset"
+                    style={{ justifySelf: 'center' }}
+                    onClick={() => {
+                      setForgot(false)
+                      setResetAuth(null)
+                      M('')
+                    }}
+                  >
+                    Back to log in
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: 'grid', justifyItems: 'center', gap: '0.4rem', marginTop: '0.75rem' }}>
+                  <p className="space-note" style={{ marginTop: 0 }}>
+                    Select a role to sign in with Google or email.
+                  </p>
+                  <button
+                    type="button"
+                    className="space-forgot-link"
+                    onClick={() => {
+                      setForgot(true)
+                      setResetAuth(null)
+                      M('')
+                      setNotice('')
+                    }}
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+              )
             ) : null}
           </form>
 
