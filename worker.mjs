@@ -184,11 +184,112 @@ function departmentList(rows) {
 }
 const ownerHash =
   '47040ee89c6e23e0d41fd28bc9ca7a4b932af0428fc02fad96104faf0e744c73'
+const DEFAULT_GOOGLE_CLIENT_ID =
+  '742596362232-qaqcu984028po8rhpvsvr8olilsuvmbb.apps.googleusercontent.com'
+const googleCertCache = new Map()
 const roles = ['student', 'faculty', 'organiser', 'admin']
 const uuid = () => crypto.randomUUID()
 const iso = () => new Date().toISOString()
 function assert(ok, message = 'Access denied.', status = 403) {
   if (!ok) throw Object.assign(new Error(message), { status })
+}
+function b64urlBytes(str) {
+  const pad = '='.repeat((4 - (String(str).length % 4)) % 4)
+  const b64 = String(str).replace(/-/g, '+').replace(/_/g, '/') + pad
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+}
+async function fetchGoogleJwks(jwksUrl, force = false) {
+  const now = Date.now()
+  const cached = googleCertCache.get(jwksUrl)
+  if (!force && cached && cached.expires > now) return cached.keys
+  const res = await fetch(jwksUrl, { signal: AbortSignal.timeout(8000) })
+  assert(res.ok, 'Google sign-in verification is unavailable.', 503)
+  const data = await res.json()
+  assert(Array.isArray(data?.keys) && data.keys.length > 0, 'Google sign-in keys unavailable.', 503)
+  const maxAgeMatch = /max-age=(\d+)/i.exec(res.headers.get('cache-control') || '')
+  const ttl = Math.min(Math.max(Number(maxAgeMatch?.[1] || 3600), 60), 86400) * 1000
+  googleCertCache.set(jwksUrl, { expires: now + ttl, keys: data.keys })
+  return data.keys
+}
+async function verifyGoogleCredential(credential, env) {
+  assert(typeof credential === 'string', 'Invalid Google sign-in token.', 401)
+  const parts = credential.split('.')
+  assert(parts.length === 3, 'Invalid Google sign-in token.', 401)
+  const [rawHeader, rawPayload, rawSig] = parts
+  const decoder = new TextDecoder()
+  let header, payload
+  try {
+    header = JSON.parse(decoder.decode(b64urlBytes(rawHeader)))
+    payload = JSON.parse(decoder.decode(b64urlBytes(rawPayload)))
+  } catch {
+    assert(false, 'Invalid Google sign-in token.', 401)
+  }
+  assert(
+    header?.alg === 'RS256' && typeof header?.kid === 'string',
+    'Invalid Google sign-in token header.',
+    401,
+  )
+  const jwksUrl =
+    cleanEnv(env?.GOOGLE_JWKS_URL) || 'https://www.googleapis.com/oauth2/v3/certs'
+  let keys = await fetchGoogleJwks(jwksUrl)
+  let jwk = keys.find((k) => k.kid === header.kid && k.kty === 'RSA')
+  if (!jwk) {
+    keys = await fetchGoogleJwks(jwksUrl, true)
+    jwk = keys.find((k) => k.kid === header.kid && k.kty === 'RSA')
+  }
+  assert(jwk && jwk.n && jwk.e, 'Google sign-in key not recognized.', 401)
+  let verified = false
+  try {
+    const key = await crypto.subtle.importKey(
+      'jwk',
+      { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['verify'],
+    )
+    verified = await crypto.subtle.verify(
+      'RSASSA-PKCS1-v1_5',
+      key,
+      b64urlBytes(rawSig),
+      new TextEncoder().encode(rawHeader + '.' + rawPayload),
+    )
+  } catch {
+    verified = false
+  }
+  assert(verified, 'Google sign-in verification failed.', 401)
+  const clientId = cleanEnv(env?.GOOGLE_CLIENT_ID) || DEFAULT_GOOGLE_CLIENT_ID
+  const nowSec = Math.floor(Date.now() / 1000)
+  assert(
+    payload?.iss === 'https://accounts.google.com' ||
+      payload?.iss === 'accounts.google.com',
+    'Invalid Google token issuer.',
+    401,
+  )
+  assert(payload?.aud === clientId, 'Google token does not match this app.', 401)
+  assert(
+    Number.isFinite(payload?.exp) && payload.exp > nowSec,
+    'Google sign-in token expired. Try again.',
+    401,
+  )
+  assert(
+    !payload?.nbf || (Number.isFinite(payload.nbf) && payload.nbf <= nowSec + 60),
+    'Google sign-in token is not yet valid.',
+    401,
+  )
+  assert(payload?.email_verified === true, 'Verify your Google email address first.', 401)
+  const googleEmail =
+    typeof payload?.email === 'string' ? payload.email.trim().toLowerCase() : ''
+  assert(
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(googleEmail),
+    'Google account email is invalid.',
+    401,
+  )
+  assert(typeof payload?.sub === 'string' && payload.sub.length > 0, 'Invalid Google account.', 401)
+  return {
+    sub: payload.sub,
+    email: googleEmail,
+    name: typeof payload?.name === 'string' ? payload.name.trim().slice(0, 90) : '',
+  }
 }
 function input(v, n = 150) {
   assert(
@@ -388,6 +489,103 @@ async function handle(req, env) {
       )
     }
     return { ok: true }
+  }
+  if (method === 'POST' && path === '/auth/google') {
+    const role = b.role
+    assert(roles.includes(role), 'Choose a valid role.', 422)
+    const g = await verifyGoogleCredential(b.credential, env)
+    const getGoogleMember = () =>
+      first(
+        `SELECT a.* FROM accounts a JOIN credentials c ON c.member=a.id
+         WHERE c.login_email=? AND a.role=?
+         LIMIT 1`,
+        g.email,
+        role,
+      )
+    let member = await getGoogleMember()
+    if (!member) {
+      const hasProfile =
+        typeof b.college === 'string' &&
+        b.college.trim().length > 0 &&
+        typeof b.department_name === 'string' &&
+        b.department_name.trim().length > 0 &&
+        (role !== 'student' || Number(b.academic_year) >= 1)
+      if (!hasProfile) {
+        return {
+          needsProfile: true,
+          email: g.email,
+          name: g.name,
+          role,
+        }
+      }
+      const [name, year] = details(
+        { ...b, full_name: b.full_name || g.name },
+        role,
+      )
+      assert(role !== 'student' || year, 'Select your academic year.', 422)
+      const college = input(b.college, 160),
+        dept = input(b.department_name, 120),
+        id = uuid(),
+        salt = uuid(),
+        verifier = await passwordProof(uuid() + uuid(), salt)
+      const preApproved =
+        role === 'student' ||
+        (role === 'admin' &&
+          (standalone
+            ? !!ownerEmail && g.email === ownerEmail
+            : (await digest(email)) === ownerHash))
+      const accountIdentity = standalone ? id : identity
+      const accountEmail = standalone ? g.email : email
+      try {
+        await db.batch([
+          stmt(
+            `INSERT INTO accounts(id,identity,email,role,full_name,academic_year,is_active,created_at,college,department_name)
+             SELECT ?,?,?,?,?,?,
+               CASE
+                 WHEN ? = 1 THEN 1
+                 WHEN ? = 'admin' AND NOT EXISTS (SELECT 1 FROM accounts WHERE role = 'admin') THEN 1
+                 ELSE 0
+               END,
+               ?,?,?`,
+            id,
+            accountIdentity,
+            accountEmail,
+            role,
+            name,
+            year,
+            preApproved ? 1 : 0,
+            role,
+            iso(),
+            college,
+            dept,
+          ),
+          stmt(
+            'INSERT INTO credentials(member,login_email,role,salt,verifier) VALUES(?,?,?,?,?)',
+            id,
+            g.email,
+            role,
+            salt,
+            verifier,
+          ),
+        ])
+      } catch (err) {
+        if (!/unique constraint/i.test(String(err))) throw err
+      }
+      member = await getGoogleMember()
+      assert(member, 'Could not complete Google sign-in. Try again.', 409)
+    }
+    assert(!member.suspended, 'Access suspended. Contact your administrator.')
+    if (!member.is_active) return { pending: true }
+    const session = uuid() + uuid()
+    const sessionIdentity = standalone ? 'member:' + member.id : identity
+    await run(
+      'INSERT INTO selections(identity,member,expires,session_hash) VALUES(?,?,?,?) ON CONFLICT(identity) DO UPDATE SET member=excluded.member,expires=excluded.expires,session_hash=excluded.session_hash',
+      sessionIdentity,
+      member.id,
+      Date.now() + 8 * 3600000,
+      await digest(session),
+    )
+    return { user: await userProfile({ ...member, login_email: g.email }), session }
   }
   if (method === 'POST' && ['/auth/login', '/auth/register'].includes(path)) {
     const role = b.role

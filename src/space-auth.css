@@ -701,6 +701,65 @@ select.space-field option {
 .space-spin {
   animation: space-orbit-spin 0.9s linear infinite;
 }
+.space-google-wrap {
+  display: grid;
+  justify-items: center;
+  gap: 0.4rem;
+  width: 100%;
+}
+.space-google-wrap[data-disabled] {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.space-google-btn {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+}
+.space-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+.space-divider::before,
+.space-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgb(255 255 255 / 0.12);
+}
+.space-google-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.8rem;
+  border: 1px solid rgb(125 211 252 / 0.3);
+  background: rgb(56 189 248 / 0.1);
+  color: #e0f2fe;
+  font-size: 0.84rem;
+}
+.space-google-chip strong {
+  overflow-wrap: anywhere;
+}
+.space-google-reset {
+  border: 0;
+  background: transparent;
+  color: #7dd3fc;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.space-google-reset:hover {
+  color: #bae6fd;
+}
 
 @keyframes space-card-enter {
   from {

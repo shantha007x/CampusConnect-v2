@@ -660,6 +660,110 @@ try {
 } finally {
   geminiServer.close()
 }
+// Verify RS256 Google Sign-In against an in-process JWKS server
+const rsaPair = await crypto.subtle.generateKey(
+  {
+    name: 'RSASSA-PKCS1-v1_5',
+    modulusLength: 2048,
+    publicExponent: new Uint8Array([1, 0, 1]),
+    hash: 'SHA-256',
+  },
+  true,
+  ['sign', 'verify'],
+)
+const publicJwk = await crypto.subtle.exportKey('jwk', rsaPair.publicKey)
+const b64url = (input) => {
+  const bytes = input instanceof Uint8Array ? input : new TextEncoder().encode(input)
+  let s = ''
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i])
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+const signJwt = async (claims, kid = 'test-key-1') => {
+  const header = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid }))
+  const payload = b64url(JSON.stringify(claims))
+  const data = new TextEncoder().encode(header + '.' + payload)
+  const sig = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', rsaPair.privateKey, data))
+  return `${header}.${payload}.${b64url(sig)}`
+}
+const jwksServer = http.createServer((req, res) => {
+  res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=3600' })
+  res.end(JSON.stringify({ keys: [{ ...publicJwk, kid: 'test-key-1', use: 'sig', alg: 'RS256' }] }))
+})
+await new Promise((resolve) => jwksServer.listen(0, '127.0.0.1', resolve))
+try {
+  const jwksUrl = `http://127.0.0.1:${jwksServer.address().port}/certs`
+  const clientId = '742596362232-qaqcu984028po8rhpvsvr8olilsuvmbb.apps.googleusercontent.com'
+  const googleEnv = {
+    DB,
+    STANDALONE_AUTH: '1',
+    GOOGLE_CLIENT_ID: clientId,
+    GOOGLE_JWKS_URL: jwksUrl,
+  }
+  const gCall = async (path, body, status = 200, session) => {
+    const headers = { 'X-Campus': '1', Origin: 'https://test.local' }
+    if (body) headers['Content-Type'] = 'application/json'
+    if (session) headers['X-Campus-Session'] = session
+    const res = await app.fetch(
+      new Request('https://test.local/api/' + path, {
+        method: body ? 'POST' : 'GET',
+        headers,
+        body: body ? JSON.stringify(body) : undefined,
+      }),
+      googleEnv,
+    )
+    const data = await res.json()
+    assert.equal(res.status, status, 'google ' + path + ' ' + JSON.stringify(data))
+    return data
+  }
+  const nowSec = Math.floor(Date.now() / 1000)
+  const validClaims = {
+    iss: 'https://accounts.google.com',
+    aud: clientId,
+    sub: 'google-sub-101',
+    email: 'gstudent@example.invalid',
+    email_verified: true,
+    name: 'Google Student',
+    exp: nowSec + 3600,
+    iat: nowSec,
+  }
+  const validToken = await signJwt(validClaims)
+  const badSigToken = validToken.slice(0, -4) + (validToken.endsWith('AAAA') ? 'BBBB' : 'AAAA')
+  await gCall('auth/google', { role: 'student', credential: badSigToken }, 401)
+  await gCall('auth/google', { role: 'student', credential: await signJwt({ ...validClaims, aud: 'wrong-client' }) }, 401)
+  await gCall('auth/google', { role: 'student', credential: await signJwt({ ...validClaims, exp: nowSec - 10 }) }, 401)
+  await gCall('auth/google', { role: 'student', credential: await signJwt({ ...validClaims, email_verified: false }) }, 401)
+  // First login for a new student requests profile completion
+  const needs = await gCall('auth/google', { role: 'student', credential: validToken })
+  assert.equal(needs.needsProfile, true)
+  assert.equal(needs.email, 'gstudent@example.invalid')
+  assert.equal(needs.name, 'Google Student')
+  // Completing profile creates active account with 6-digit contact_id
+  const created = await gCall('auth/google', {
+    role: 'student',
+    credential: validToken,
+    full_name: 'Google Student',
+    college: 'Test College',
+    department_name: 'AI & DS',
+    academic_year: 2,
+  })
+  assert.equal(created.user.role, 'student')
+  assert.match(created.user.contact_id, /^\d{6}$/)
+  assert.equal((await gCall('auth/me', null, 200, created.session)).user.id, created.user.id)
+  // Subsequent Google login signs straight into the existing account
+  const relogin = await gCall('auth/google', { role: 'student', credential: validToken })
+  assert.equal(relogin.user.id, created.user.id)
+  // Pre-existing email+password account signs in with matching verified Google email
+  const existingToken = await signJwt({
+    ...validClaims,
+    sub: 'google-sub-existing',
+    email: 'college@example.invalid',
+    name: 'Existing Student',
+  })
+  const linked = await gCall('auth/google', { role: 'student', credential: existingToken })
+  assert.equal(linked.user.id, meA.id)
+} finally {
+  jwksServer.close()
+}
 console.log(
-  'Passed role checks, approvals, login, signout, catalog, enrollment, assets, routes, Turso HTTP backend and Gemini assistant',
+  'Passed role checks, approvals, login, signout, catalog, enrollment, assets, routes, Turso HTTP backend, Gemini assistant and Google Sign-In',
 )

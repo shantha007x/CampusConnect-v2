@@ -24,6 +24,7 @@ import { messageOf } from '@/services/api'
 import { returnPath } from '@/services/programs'
 import SpaceBackground from './space/SpaceBackground'
 import { WARP_EVENT } from './space/engine'
+import { GoogleSignInButton } from './GoogleSignInButton'
 import { LoadingSkeleton, ErrorState } from './Glass'
 import '@/space-auth.css'
 
@@ -246,10 +247,11 @@ export function PersonalFields({ user = {}, role, space = false }) {
 }
 
 export function Account({ create = false }) {
-  const { user, isLoading, login, register, error, retry } = useAuth()
+  const { user, isLoading, login, register, googleLogin, error, retry } = useAuth()
   const [entered, setEntered] = useState(null)
   const { state } = useLocation()
   const [pending, P] = useState(false)
+  const [googleAuth, setGoogleAuth] = useState(null)
   const [role, R] = useState(state?.role || (create ? 'student' : '')),
     [email, setEmail] = useState(state?.email || ''),
     [message, M] = useState(''),
@@ -281,6 +283,55 @@ export function Account({ create = false }) {
   if (user && (entered === user.id || (!create && !state?.switchAccount)))
     return <Navigate to={state?.from ? returnPath(state.from) : '/dashboard/' + user.role} replace />
 
+  async function handleGoogleCredential(credential) {
+    if (busy) return
+    if (!role) return M('Choose your role first.')
+    B(true)
+    M('')
+    try {
+      const form = cardRef.current?.querySelector('form')
+      const draft = form ? Object.fromEntries(new FormData(form)) : {}
+      const payload = {
+        credential,
+        role,
+        ...(create
+          ? {
+              full_name: draft.full_name || '',
+              college: draft.college || '',
+              department_name: draft.department_name || '',
+              academic_year: draft.academic_year || '',
+            }
+          : {}),
+      }
+      const result = await googleLogin(payload)
+      if (result.needsProfile) {
+        setGoogleAuth({
+          credential,
+          email: result.email,
+          name: result.name || draft.full_name || '',
+          role: result.role,
+        })
+        M('')
+      } else if (result.pending) {
+        setGoogleAuth(null)
+        P(true)
+        M('Request received. An administrator must approve this role before you can log in.')
+      } else if (result.sessionFailed) {
+        M(
+          'Your account exists, but this session could not be confirmed. Open this site in your browser and try again.',
+        )
+      } else {
+        setGoogleAuth(null)
+        window.dispatchEvent(new Event(WARP_EVENT))
+        setEntered(result.user.id)
+      }
+    } catch (err) {
+      M(messageOf(err))
+    } finally {
+      B(false)
+    }
+  }
+
   async function submit(e) {
     e.preventDefault()
     if (busy) return
@@ -295,7 +346,7 @@ export function Account({ create = false }) {
       return
     }
     const fields = Object.fromEntries(new FormData(e.currentTarget))
-    if (create && fields.password.trim().length < 10) {
+    if (!googleAuth && create && fields.password.trim().length < 10) {
       M('Password must contain at least 10 characters.')
       form.elements.namedItem('password').focus()
       return
@@ -303,11 +354,18 @@ export function Account({ create = false }) {
     B(true)
     M('')
     try {
-      const result = await (create ? register : login)({
-        ...fields,
-        role,
-      })
+      const result = googleAuth
+        ? await googleLogin({
+            ...fields,
+            credential: googleAuth.credential,
+            role,
+          })
+        : await (create ? register : login)({
+            ...fields,
+            role,
+          })
       if (result.pending) {
+        setGoogleAuth(null)
         P(true)
         M('Request received. An administrator must approve this role before you can log in.')
       } else if (result.sessionFailed) {
@@ -315,6 +373,7 @@ export function Account({ create = false }) {
           'Your account exists, but this session could not be confirmed. Open this site in your browser and log in with the same email.',
         )
       } else {
+        setGoogleAuth(null)
         window.dispatchEvent(new Event(WARP_EVENT))
         setEntered(result.user.id)
       }
@@ -389,6 +448,7 @@ export function Account({ create = false }) {
                         onChange={() => {
                           R(k)
                           P(false)
+                          setGoogleAuth(null)
                           M('')
                         }}
                       />
@@ -429,40 +489,73 @@ export function Account({ create = false }) {
 
             {(create || role) && !pending ? (
               <div className="space-form-panel space-field-group">
-                {!create && (
-                  <small className="space-hint">
-                    Use the email and password you registered for this role.
-                  </small>
-                )}
-                {create && <PersonalFields role={role} space />}
-                <div className={create ? 'space-pair-row' : 'space-field-group'}>
-                  <SpaceField id="account-email" label="Email ID" icon={Mail}>
-                    <input
-                      className="space-field"
-                      name="email"
-                      defaultValue={state?.email || ''}
-                      onChange={(event) => setEmail(event.target.value)}
-                      id="account-email"
-                      aria-label="Email ID"
-                      type="email"
-                      inputMode="email"
-                      autoComplete="username"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      placeholder="Enter your email"
-                      maxLength={254}
-                      required
+                {googleAuth ? (
+                  <>
+                    <div className="space-google-chip">
+                      <span>
+                        Google verified: <strong>{googleAuth.email}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        className="space-google-reset"
+                        onClick={() => {
+                          setGoogleAuth(null)
+                          M('')
+                        }}
+                      >
+                        Change
+                      </button>
+                    </div>
+                    <small className="space-hint">
+                      Complete your profile once to finish creating your {role === 'faculty' ? 'staff' : role} account.
+                    </small>
+                    <PersonalFields user={{ full_name: googleAuth.name }} role={role} space />
+                  </>
+                ) : (
+                  <>
+                    <GoogleSignInButton
+                      mode={create ? 'signup' : 'signin'}
+                      disabled={busy}
+                      onCredential={handleGoogleCredential}
+                      onError={M}
                     />
-                  </SpaceField>
-                  <SpacePassword label="Password" name="password" create={create} />
-                </div>
-                {create && (
-                  <small id="password-help" className="space-hint">
-                    Use 10–128 characters. If you already registered, your original password signs you in
-                    without changing your profile.
-                  </small>
+                    <div className="space-divider">or continue with email</div>
+                    {!create && (
+                      <small className="space-hint">
+                        Use the email and password you registered for this role.
+                      </small>
+                    )}
+                    {create && <PersonalFields role={role} space />}
+                    <div className={create ? 'space-pair-row' : 'space-field-group'}>
+                      <SpaceField id="account-email" label="Email ID" icon={Mail}>
+                        <input
+                          className="space-field"
+                          name="email"
+                          defaultValue={state?.email || ''}
+                          onChange={(event) => setEmail(event.target.value)}
+                          id="account-email"
+                          aria-label="Email ID"
+                          type="email"
+                          inputMode="email"
+                          autoComplete="username"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          placeholder="Enter your email"
+                          maxLength={254}
+                          required
+                        />
+                      </SpaceField>
+                      <SpacePassword label="Password" name="password" create={create} />
+                    </div>
+                    {create && (
+                      <small id="password-help" className="space-hint">
+                        Use 10–128 characters. If you already registered, your original password signs you in
+                        without changing your profile.
+                      </small>
+                    )}
+                  </>
                 )}
-                {create && role && role !== 'student' && (
+                {(create || googleAuth) && role && role !== 'student' && (
                   <small className="space-hint">
                     {role === 'admin'
                       ? 'The first admin account is activated automatically; additional admins require approval.'
@@ -477,12 +570,20 @@ export function Account({ create = false }) {
                 )}
                 <button type="submit" className="space-btn-primary" disabled={busy}>
                   {busy && <LoaderCircle className="w-4 h-4 space-spin" aria-hidden="true" />}
-                  <span>{busy ? 'Please wait…' : create ? 'Sign up' : 'Log in'}</span>
+                  <span>
+                    {busy
+                      ? 'Please wait…'
+                      : googleAuth
+                        ? 'Finish sign up'
+                        : create
+                          ? 'Sign up'
+                          : 'Log in'}
+                  </span>
                   {!busy && <ArrowRight className="space-btn-arrow w-4 h-4" aria-hidden="true" />}
                 </button>
               </div>
             ) : !role && !create ? (
-              <p className="space-note">Select a role to sign in or create an account.</p>
+              <p className="space-note">Select a role to sign in with Google or email.</p>
             ) : null}
           </form>
 

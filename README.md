@@ -53,8 +53,10 @@ This repository includes [vercel.json](vercel.json) and a Node serverless adapte
    - `TURSO_AUTH_TOKEN`
    - `GEMINI_API_KEY` (optional, for `/api/campus/ask`)
    - `GEMINI_MODEL` (optional, defaults to `gemini-3.5-flash-lite`)
+   - `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` (optional override; defaults to the configured CampusConnect OAuth Client ID)
    - `OWNER_EMAIL` (optional, restricts approving additional admin accounts to this email)
-3. Deploy — `/api/*` routes automatically to `api/index.js` and SPA routes fall back to `index.html`.
+3. In Google Cloud Console → APIs & Services → Credentials → your OAuth 2.0 Client ID, add your Vercel domain (`https://your-app.vercel.app`) under **Authorized JavaScript origins** so Google Sign-In works in production.
+4. Deploy — `/api/*` routes automatically to `api/index.js` and SPA routes fall back to `index.html`.
 
 ## Hosting
 

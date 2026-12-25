@@ -61,7 +61,7 @@ export function AuthProvider({ children }) {
   }, [])
   async function enter(path, fields) {
     const { data } = await api.post('/auth/' + path, fields)
-    if (data.pending) return data
+    if (data.pending || data.needsProfile) return data
     if (!data.session || !data.user) throw Error('Missing session')
     setSession(data.session)
     const verified = await api.get('/auth/me')
@@ -102,6 +102,7 @@ export function AuthProvider({ children }) {
         retry: () => V((v) => v + 1),
         login: (f) => enter('login', f),
         register: (f) => enter('register', f),
+        googleLogin: (f) => enter('google', f),
         logout,
         updateProfile,
       }}
