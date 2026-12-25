@@ -1282,7 +1282,7 @@
   .directory td:not(:first-child) {
     color: var(--body);
   }
-  @media (max-width: 820px) {
+  @media (max-width: 960px) {
     .directory thead {
       position: absolute;
       clip-path: inset(50%);
@@ -1292,15 +1292,42 @@
     }
     .directory tbody tr {
       display: grid;
-      gap: 6px;
-      padding: 17px;
+      gap: 8px;
+      padding: 16px;
     }
     .directory td {
       padding: 0;
     }
+    .directory td:last-child .btn {
+      width: 100%;
+      margin-top: 4px;
+    }
     .directory table,
     .directory tbody {
       display: block;
+    }
+  }
+  @media (max-width: 660px) {
+    .cover {
+      aspect-ratio: 16 / 9;
+    }
+    .detail-hero {
+      min-height: 220px;
+      padding: 20px;
+    }
+    .modal {
+      width: min(480px, calc(100vw - 20px));
+      padding: 18px;
+      border-radius: 20px;
+    }
+    .page {
+      padding-bottom: calc(96px + env(safe-area-inset-bottom));
+    }
+    .tiles {
+      gap: 14px;
+    }
+    .btn {
+      padding: 10px 15px;
     }
   }
 }

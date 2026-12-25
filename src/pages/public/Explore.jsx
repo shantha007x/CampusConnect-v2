@@ -62,7 +62,7 @@ export function Explore() {
             aria-label="Search programs"
             className="input grow"
             name="search"
-            placeholder="Search by title, topic or department"
+            placeholder="Search programs…"
             defaultValue={params.get('q') || ''}
             maxLength={160}
             onChange={(e) => {

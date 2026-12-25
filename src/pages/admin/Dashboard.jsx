@@ -116,7 +116,7 @@ export function AdminDashboard() {
                 ['Pending approval', s.pending_programs, Clock],
               ]}
             />
-            <div className="panel spread">
+            <div className="panel admin-breakdown">
               {[
                 ['Students', s.students],
                 ['Faculty', s.reported_faculty ?? s.faculty],
