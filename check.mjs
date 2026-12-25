@@ -761,6 +761,30 @@ try {
   })
   const linked = await gCall('auth/google', { role: 'student', credential: existingToken })
   assert.equal(linked.user.id, meA.id)
+  // Forgot password / reset password via verified Google ID token
+  await gCall('auth/reset-password', { role: 'student', credential: badSigToken, password: 'new-strong-password-123' }, 401)
+  await gCall('auth/reset-password', { role: 'faculty', credential: validToken, checkOnly: true }, 404)
+  const checkReset = await gCall('auth/reset-password', { role: 'student', credential: validToken, checkOnly: true })
+  assert.equal(checkReset.ok, true)
+  assert.equal(checkReset.email, 'gstudent@example.invalid')
+  await gCall('auth/reset-password', { role: 'student', credential: validToken, password: 'short' }, 422)
+  const resetDone = await gCall('auth/reset-password', {
+    role: 'student',
+    credential: validToken,
+    password: 'new-strong-password-123',
+  })
+  assert.equal(resetDone.ok, true)
+  assert.equal(resetDone.pending, false)
+  // Old session must be revoked after password reset
+  assert.deepEqual(await gCall('auth/me', null, 200, relogin.session), { user: null })
+  // Login succeeds with the new password and fails with an old/wrong one
+  await gCall('auth/login', { role: 'student', email: 'gstudent@example.invalid', password: 'wrong-password-123' }, 403)
+  const afterReset = await gCall('auth/login', {
+    role: 'student',
+    email: 'gstudent@example.invalid',
+    password: 'new-strong-password-123',
+  })
+  assert.equal(afterReset.user.id, created.user.id)
 } finally {
   jwksServer.close()
 }

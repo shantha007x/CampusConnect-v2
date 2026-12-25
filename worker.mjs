@@ -587,6 +587,48 @@ async function handle(req, env) {
     )
     return { user: await userProfile({ ...member, login_email: g.email }), session }
   }
+  if (method === 'POST' && path === '/auth/reset-password') {
+    const role = b.role
+    assert(roles.includes(role), 'Choose a valid role.', 422)
+    const g = await verifyGoogleCredential(b.credential, env)
+    const member = await first(
+      `SELECT a.* FROM accounts a JOIN credentials c ON c.member=a.id
+       WHERE c.login_email=? AND a.role=?
+       LIMIT 1`,
+      g.email,
+      role,
+    )
+    assert(
+      member,
+      `No ${role === 'faculty' ? 'staff' : role} account found for ${g.email}. Check the selected role or sign up.`,
+      404,
+    )
+    assert(!member.suspended, 'Access suspended. Contact your administrator.')
+    if (b.checkOnly) return { ok: true, email: g.email, role }
+    assert(
+      typeof b.password === 'string' &&
+        b.password.trim().length >= 10 &&
+        b.password.length <= 128,
+      'Use a new password of 10–128 characters.',
+      422,
+    )
+    const salt = uuid(),
+      verifier = await passwordProof(b.password, salt)
+    await db.batch([
+      stmt(
+        'UPDATE credentials SET salt=?, verifier=?, attempts=0, window_start=0 WHERE member=?',
+        salt,
+        verifier,
+        member.id,
+      ),
+      stmt('DELETE FROM selections WHERE member=?', member.id),
+    ])
+    return {
+      ok: true,
+      email: g.email,
+      pending: !member.is_active,
+    }
+  }
   if (method === 'POST' && ['/auth/login', '/auth/register'].includes(path)) {
     const role = b.role
     assert(roles.includes(role), 'Choose a valid role.', 422)

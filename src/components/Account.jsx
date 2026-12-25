@@ -20,7 +20,7 @@ import {
   LoaderCircle,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { messageOf } from '@/services/api'
+import api, { messageOf } from '@/services/api'
 import { returnPath } from '@/services/programs'
 import SpaceBackground from './space/SpaceBackground'
 import { WARP_EVENT } from './space/engine'
@@ -35,12 +35,21 @@ export const roles = [
   ['admin', 'Admin', ShieldCheck, 'Manage the platform'],
 ]
 
-function SpaceField({ id, label, icon: Icon, trailing, children }) {
+function SpaceField({ id, label, labelAction, icon: Icon, trailing, children }) {
   return (
     <div>
-      <label htmlFor={id} className="space-field-label">
-        {label}
-      </label>
+      {labelAction ? (
+        <div className="space-label-row">
+          <label htmlFor={id} className="space-field-label">
+            {label}
+          </label>
+          {labelAction}
+        </div>
+      ) : (
+        <label htmlFor={id} className="space-field-label">
+          {label}
+        </label>
+      )}
       <div className="space-field-wrap">
         <Icon className="space-field-icon" aria-hidden="true" />
         {children}
@@ -50,13 +59,14 @@ function SpaceField({ id, label, icon: Icon, trailing, children }) {
   )
 }
 
-function SpacePassword({ label, name, create = false }) {
+function SpacePassword({ label, name, create = false, placeholder, labelAction }) {
   const [shown, setShown] = useState(false)
   const id = 'account-' + name
   return (
     <SpaceField
       id={id}
       label={label}
+      labelAction={labelAction}
       icon={Lock}
       trailing={
         <button
@@ -78,7 +88,7 @@ function SpacePassword({ label, name, create = false }) {
         id={id}
         aria-label={label}
         aria-describedby={create ? 'password-help' : undefined}
-        placeholder={create ? 'Create a password' : 'Enter your password'}
+        placeholder={placeholder || (create ? 'Create a password' : 'Enter your password')}
         required
         minLength={create ? 10 : 1}
         maxLength={128}
@@ -252,6 +262,9 @@ export function Account({ create = false }) {
   const { state } = useLocation()
   const [pending, P] = useState(false)
   const [googleAuth, setGoogleAuth] = useState(null)
+  const [forgot, setForgot] = useState(false)
+  const [resetAuth, setResetAuth] = useState(null)
+  const [notice, setNotice] = useState('')
   const [role, R] = useState(state?.role || (create ? 'student' : '')),
     [email, setEmail] = useState(state?.email || ''),
     [message, M] = useState(''),
@@ -283,11 +296,32 @@ export function Account({ create = false }) {
   if (user && (entered === user.id || (!create && !state?.switchAccount)))
     return <Navigate to={state?.from ? returnPath(state.from) : '/dashboard/' + user.role} replace />
 
+  async function handleResetCredential(credential) {
+    if (busy) return
+    if (!role) return M('Choose your role first.')
+    B(true)
+    M('')
+    setNotice('')
+    try {
+      const { data } = await api.post('/auth/reset-password', {
+        credential,
+        role,
+        checkOnly: true,
+      })
+      setResetAuth({ credential, email: data.email, role: data.role })
+    } catch (err) {
+      M(messageOf(err))
+    } finally {
+      B(false)
+    }
+  }
+
   async function handleGoogleCredential(credential) {
     if (busy) return
     if (!role) return M('Choose your role first.')
     B(true)
     M('')
+    setNotice('')
     try {
       const form = cardRef.current?.querySelector('form')
       const draft = form ? Object.fromEntries(new FormData(form)) : {}
@@ -336,6 +370,7 @@ export function Account({ create = false }) {
     e.preventDefault()
     if (busy) return
     if (!role) return M('Choose your role first.')
+    if (forgot && !resetAuth) return M('Verify your Google account first.')
     const form = e.currentTarget
     const invalid = Array.from(form.elements).find((field) => field.willValidate && !field.validity.valid)
     if (invalid) {
@@ -346,6 +381,41 @@ export function Account({ create = false }) {
       return
     }
     const fields = Object.fromEntries(new FormData(e.currentTarget))
+    if (forgot && resetAuth) {
+      if (fields.password.trim().length < 10) {
+        M('Password must contain at least 10 characters.')
+        form.elements.namedItem('password').focus()
+        return
+      }
+      if (fields.password !== fields.confirm_password) {
+        M('Passwords do not match.')
+        form.elements.namedItem('confirm_password').focus()
+        return
+      }
+      B(true)
+      M('')
+      setNotice('')
+      try {
+        const { data } = await api.post('/auth/reset-password', {
+          credential: resetAuth.credential,
+          role,
+          password: fields.password,
+        })
+        setEmail(data.email || resetAuth.email)
+        setResetAuth(null)
+        setForgot(false)
+        setNotice(
+          data.pending
+            ? 'Password updated. Your account is still awaiting administrator approval.'
+            : 'Password updated! Log in below with your new password.',
+        )
+      } catch (err) {
+        M(messageOf(err))
+      } finally {
+        B(false)
+      }
+      return
+    }
     if (!googleAuth && create && fields.password.trim().length < 10) {
       M('Password must contain at least 10 characters.')
       form.elements.namedItem('password').focus()
@@ -353,6 +423,7 @@ export function Account({ create = false }) {
     }
     B(true)
     M('')
+    setNotice('')
     try {
       const result = googleAuth
         ? await googleLogin({
@@ -402,10 +473,12 @@ export function Account({ create = false }) {
             </div>
             <p className="space-eyebrow">CampusConnect 3.0</p>
             <h1 id="auth-title" className="space-heading">
-              {create ? 'Create account' : 'Welcome Back'}
+              {forgot ? 'Reset password' : create ? 'Create account' : 'Welcome Back'}
             </h1>
             <p className="space-subtitle">
-              Your Campus. Your Opportunities. One Connected Platform.
+              {forgot
+                ? 'Verify your Google account to set a new password.'
+                : 'Your Campus. Your Opportunities. One Connected Platform.'}
             </p>
           </header>
 
@@ -421,7 +494,7 @@ export function Account({ create = false }) {
           <form
             noValidate
             onSubmit={submit}
-            aria-label={create ? 'Create account' : 'Log in'}
+            aria-label={forgot ? 'Reset password' : create ? 'Create account' : 'Log in'}
             aria-busy={busy}
           >
             <fieldset className="space-role-fieldset" disabled={busy}>
@@ -449,7 +522,9 @@ export function Account({ create = false }) {
                           R(k)
                           P(false)
                           setGoogleAuth(null)
+                          setResetAuth(null)
                           M('')
+                          setNotice('')
                         }}
                       />
                       <span className="space-role-icon">
@@ -466,7 +541,7 @@ export function Account({ create = false }) {
               </div>
             </fieldset>
 
-            {(create || role) && (
+            {!forgot && (create || role) && (
               <div className="space-mode-tabs" role="navigation" aria-label="Sign in or create account">
                 <Link
                   to="/login"
@@ -489,7 +564,88 @@ export function Account({ create = false }) {
 
             {(create || role) && !pending ? (
               <div className="space-form-panel space-field-group">
-                {googleAuth ? (
+                {notice && (
+                  <p role="status" className="space-status">
+                    {notice}
+                  </p>
+                )}
+                {forgot ? (
+                  <>
+                    {resetAuth ? (
+                      <>
+                        <div className="space-google-chip">
+                          <span>
+                            Google verified: <strong>{resetAuth.email}</strong>
+                          </span>
+                          <button
+                            type="button"
+                            className="space-google-reset"
+                            onClick={() => {
+                              setResetAuth(null)
+                              M('')
+                            }}
+                          >
+                            Change
+                          </button>
+                        </div>
+                        <SpacePassword
+                          label="New password"
+                          name="password"
+                          create
+                          placeholder="Enter new password"
+                        />
+                        <SpacePassword
+                          label="Confirm new password"
+                          name="confirm_password"
+                          create
+                          placeholder="Re-enter new password"
+                        />
+                        <small id="password-help" className="space-hint">
+                          Use 10–128 characters. Resetting your password signs out older sessions.
+                        </small>
+                      </>
+                    ) : (
+                      <>
+                        <GoogleSignInButton
+                          mode="signin"
+                          disabled={busy}
+                          onCredential={handleResetCredential}
+                          onError={M}
+                        />
+                        <small className="space-hint">
+                          Sign in with the Google account matching your registered{' '}
+                          {role === 'faculty' ? 'staff' : role} email to reset your password instantly.
+                          Non-Google accounts can ask an administrator for help.
+                        </small>
+                      </>
+                    )}
+                    {message && (
+                      <p role="alert" className="space-alert">
+                        <CircleAlert className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+                        <span>{message}</span>
+                      </p>
+                    )}
+                    {resetAuth && (
+                      <button type="submit" className="space-btn-primary" disabled={busy}>
+                        {busy && <LoaderCircle className="w-4 h-4 space-spin" aria-hidden="true" />}
+                        <span>{busy ? 'Please wait…' : 'Update password'}</span>
+                        {!busy && <ArrowRight className="space-btn-arrow w-4 h-4" aria-hidden="true" />}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="space-google-reset"
+                      style={{ justifySelf: 'center', marginTop: '0.25rem' }}
+                      onClick={() => {
+                        setForgot(false)
+                        setResetAuth(null)
+                        M('')
+                      }}
+                    >
+                      Back to log in
+                    </button>
+                  </>
+                ) : googleAuth ? (
                   <>
                     <div className="space-google-chip">
                       <span>
@@ -529,9 +685,10 @@ export function Account({ create = false }) {
                     <div className={create ? 'space-pair-row' : 'space-field-group'}>
                       <SpaceField id="account-email" label="Email ID" icon={Mail}>
                         <input
+                          key={notice ? 'prefilled-' + email : 'default-email'}
                           className="space-field"
                           name="email"
-                          defaultValue={state?.email || ''}
+                          defaultValue={notice ? email : state?.email || ''}
                           onChange={(event) => setEmail(event.target.value)}
                           id="account-email"
                           aria-label="Email ID"
@@ -545,7 +702,27 @@ export function Account({ create = false }) {
                           required
                         />
                       </SpaceField>
-                      <SpacePassword label="Password" name="password" create={create} />
+                      <SpacePassword
+                        label="Password"
+                        name="password"
+                        create={create}
+                        labelAction={
+                          !create ? (
+                            <button
+                              type="button"
+                              className="space-forgot-link"
+                              onClick={() => {
+                                setForgot(true)
+                                setResetAuth(null)
+                                M('')
+                                setNotice('')
+                              }}
+                            >
+                              Forgot password?
+                            </button>
+                          ) : null
+                        }
+                      />
                     </div>
                     {create && (
                       <small id="password-help" className="space-hint">
@@ -555,32 +732,34 @@ export function Account({ create = false }) {
                     )}
                   </>
                 )}
-                {(create || googleAuth) && role && role !== 'student' && (
+                {!forgot && (create || googleAuth) && role && role !== 'student' && (
                   <small className="space-hint">
                     {role === 'admin'
                       ? 'The first admin account is activated automatically; additional admins require approval.'
                       : 'This role requires approval.'}
                   </small>
                 )}
-                {message && (
+                {!forgot && message && (
                   <p role="alert" className="space-alert">
                     <CircleAlert className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
                     <span>{message}</span>
                   </p>
                 )}
-                <button type="submit" className="space-btn-primary" disabled={busy}>
-                  {busy && <LoaderCircle className="w-4 h-4 space-spin" aria-hidden="true" />}
-                  <span>
-                    {busy
-                      ? 'Please wait…'
-                      : googleAuth
-                        ? 'Finish sign up'
-                        : create
-                          ? 'Sign up'
-                          : 'Log in'}
-                  </span>
-                  {!busy && <ArrowRight className="space-btn-arrow w-4 h-4" aria-hidden="true" />}
-                </button>
+                {!forgot && (
+                  <button type="submit" className="space-btn-primary" disabled={busy}>
+                    {busy && <LoaderCircle className="w-4 h-4 space-spin" aria-hidden="true" />}
+                    <span>
+                      {busy
+                        ? 'Please wait…'
+                        : googleAuth
+                          ? 'Finish sign up'
+                          : create
+                            ? 'Sign up'
+                            : 'Log in'}
+                    </span>
+                    {!busy && <ArrowRight className="space-btn-arrow w-4 h-4" aria-hidden="true" />}
+                  </button>
+                )}
               </div>
             ) : !role && !create ? (
               <p className="space-note">Select a role to sign in with Google or email.</p>
